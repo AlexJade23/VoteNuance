@@ -1,11 +1,14 @@
 <?php
 /**
- * Export votes/resultats en format XML Spreadsheet (Excel) avec FORMULES
- * Genere un fichier .xls multi-onglets pedagogique sans dependance externe
+ * Export votes/resultats au format Excel (.xlsx) avec FORMULES via PhpSpreadsheet
+ * Genere un fichier multi-onglets pedagogique, relisible par votes-import.php
  */
 
 require_once 'config.php';
 require_once 'functions.php';
+require_once __DIR__ . '/xlsx-helpers.php';
+
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
 
 // Verifier que l'utilisateur est connecte
 if (!isLoggedIn()) {
@@ -40,165 +43,107 @@ $results = getResultsByScrutin($scrutin['id']);
 $emargements = getEmargementsByScrutin($scrutin['id']);
 $nbParticipants = count($emargements);
 
-// Fonction pour echapper les caracteres XML
-function xmlEscape($str) {
-    return htmlspecialchars($str ?? '', ENT_XML1 | ENT_QUOTES, 'UTF-8');
-}
-
-// Generer le nom du fichier
-$filename = 'resultats_' . $scrutin['code'] . '_' . date('Y-m-d') . '.xls';
-
-// Headers pour telecharger le fichier
-header('Content-Type: application/vnd.ms-excel');
-header('Content-Disposition: attachment; filename="' . $filename . '"');
-header('Cache-Control: max-age=0');
-
-// Labels des mentions selon l'echelle du scrutin
+// Mentions selon l'echelle du scrutin
 $nbMentions = $scrutin['nb_mentions'] ?? 7;
 $mentionsList = getMentionsForScale($nbMentions);
 $mentionCodes = array_column($mentionsList, 'code');
-$mentionLabels = [];
-foreach ($mentionsList as $m) {
-    $mentionLabels[$m['code']] = $m['libelle'];
+
+// Couleurs des cellules par code de mention (identiques a l'ancien export)
+$mentionFill = [
+    'AP' => ['1E7B1E', true],  'FP' => ['7BC87B', false], 'PP' => ['CCE5CC', false],
+    'SA' => ['F0F0F0', false],
+    'PC' => ['F5CCCC', false], 'FC' => ['E68A8A', false], 'AC' => ['C0392B', true],
+    'P'  => ['388E3C', true],  'C'  => ['D32F2F', true],
+];
+$mentionStyle = function ($mc) use ($mentionFill) {
+    [$rgb, $whiteText] = $mentionFill[$mc] ?? ['FFFFFF', false];
+    $style = ['fill' => ['fillType' => 'solid', 'startColor' => ['rgb' => $rgb]]];
+    if ($whiteText) {
+        $style['font'] = ['color' => ['rgb' => 'FFFFFF']];
+    }
+    return $style;
+};
+$styleFormula = [
+    'font' => ['bold' => true],
+    'fill' => ['fillType' => 'solid', 'startColor' => ['rgb' => 'E8F5E9']],
+];
+
+$spreadsheet = new Spreadsheet();
+
+// --- Onglet Resume -----------------------------------------------------------
+$sheet = $spreadsheet->getActiveSheet();
+$sheet->setTitle('Resume');
+xlsxWidths($sheet, [200, 300]);
+xlsxHeader($sheet, ['Information', 'Valeur']);
+
+$infos = [
+    ['Titre du scrutin', $scrutin['titre']],
+    ['Code', $scrutin['code']],
+    ['Date debut', $scrutin['debut_at'] ? date('d/m/Y H:i', strtotime($scrutin['debut_at'])) : '-'],
+    ['Date fin', $scrutin['fin_at'] ? date('d/m/Y H:i', strtotime($scrutin['fin_at'])) : '-'],
+    ['Nombre de participants', $nbParticipants],
+    ['Date d\'export', date('d/m/Y H:i')],
+];
+$row = 2;
+foreach ($infos as [$label, $value]) {
+    xlsxText($sheet, 1, $row, $label);
+    xlsxStyle($sheet, 1, $row, XLSX_STYLE_BOLD);
+    if (is_int($value)) {
+        xlsxNumber($sheet, 2, $row, $value);
+    } else {
+        xlsxText($sheet, 2, $row, $value);
+    }
+    $row++;
 }
 
-// Generer le XML Spreadsheet
-echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
-?>
-<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
- xmlns:o="urn:schemas-microsoft-com:office:office"
- xmlns:x="urn:schemas-microsoft-com:office:excel"
- xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
+// --- Onglet Votes bruts (Vote Nuance) ---------------------------------------
+// Colonne A = question, puis une colonne par mention, puis Total
+$sheet = $spreadsheet->createSheet();
+$sheet->setTitle('Votes bruts');
+xlsxWidths($sheet, array_merge([300], array_fill(0, count($mentionCodes), 50), [80]));
 
- <Styles>
-  <Style ss:ID="Header">
-   <Font ss:Bold="1"/>
-   <Interior ss:Color="#667eea" ss:Pattern="Solid"/>
-   <Font ss:Color="#FFFFFF"/>
-  </Style>
-  <Style ss:ID="Bold">
-   <Font ss:Bold="1"/>
-  </Style>
-  <Style ss:ID="Formula">
-   <Interior ss:Color="#e8f5e9" ss:Pattern="Solid"/>
-   <Font ss:Bold="1"/>
-  </Style>
-  <Style ss:ID="AP"><Interior ss:Color="#1e7b1e" ss:Pattern="Solid"/><Font ss:Color="#FFFFFF"/></Style>
-  <Style ss:ID="FP"><Interior ss:Color="#7bc87b" ss:Pattern="Solid"/></Style>
-  <Style ss:ID="PP"><Interior ss:Color="#cce5cc" ss:Pattern="Solid"/></Style>
-  <Style ss:ID="SA"><Interior ss:Color="#f0f0f0" ss:Pattern="Solid"/></Style>
-  <Style ss:ID="PC"><Interior ss:Color="#f5cccc" ss:Pattern="Solid"/></Style>
-  <Style ss:ID="FC"><Interior ss:Color="#e68a8a" ss:Pattern="Solid"/></Style>
-  <Style ss:ID="AC"><Interior ss:Color="#c0392b" ss:Pattern="Solid"/><Font ss:Color="#FFFFFF"/></Style>
-  <Style ss:ID="P"><Interior ss:Color="#388E3C" ss:Pattern="Solid"/><Font ss:Color="#FFFFFF"/></Style>
-  <Style ss:ID="C"><Interior ss:Color="#D32F2F" ss:Pattern="Solid"/><Font ss:Color="#FFFFFF"/></Style>
- </Styles>
+xlsxText($sheet, 1, 1, 'Question');
+xlsxStyle($sheet, 1, 1, XLSX_STYLE_HEADER);
+$colMap = [];
+foreach ($mentionCodes as $i => $mc) {
+    $colMap[$mc] = xlsxCol($i + 2);
+    xlsxText($sheet, $i + 2, 1, $mc);
+    xlsxStyle($sheet, $i + 2, 1, $mentionStyle($mc));
+}
+$totalColIdx = count($mentionCodes) + 2;
+$totalCol = xlsxCol($totalColIdx);
+$firstMentionCol = 'B';
+$lastMentionCol = xlsxCol($totalColIdx - 1);
+xlsxText($sheet, $totalColIdx, 1, 'Total');
+xlsxStyle($sheet, $totalColIdx, 1, XLSX_STYLE_HEADER);
 
- <!-- Onglet Resume -->
- <Worksheet ss:Name="Resume">
-  <Table>
-   <Column ss:Width="200"/>
-   <Column ss:Width="300"/>
-   <Row>
-    <Cell ss:StyleID="Header"><Data ss:Type="String">Information</Data></Cell>
-    <Cell ss:StyleID="Header"><Data ss:Type="String">Valeur</Data></Cell>
-   </Row>
-   <Row>
-    <Cell ss:StyleID="Bold"><Data ss:Type="String">Titre du scrutin</Data></Cell>
-    <Cell><Data ss:Type="String"><?php echo xmlEscape($scrutin['titre']); ?></Data></Cell>
-   </Row>
-   <Row>
-    <Cell ss:StyleID="Bold"><Data ss:Type="String">Code</Data></Cell>
-    <Cell><Data ss:Type="String"><?php echo xmlEscape($scrutin['code']); ?></Data></Cell>
-   </Row>
-   <Row>
-    <Cell ss:StyleID="Bold"><Data ss:Type="String">Date debut</Data></Cell>
-    <Cell><Data ss:Type="String"><?php echo $scrutin['debut_at'] ? date('d/m/Y H:i', strtotime($scrutin['debut_at'])) : '-'; ?></Data></Cell>
-   </Row>
-   <Row>
-    <Cell ss:StyleID="Bold"><Data ss:Type="String">Date fin</Data></Cell>
-    <Cell><Data ss:Type="String"><?php echo $scrutin['fin_at'] ? date('d/m/Y H:i', strtotime($scrutin['fin_at'])) : '-'; ?></Data></Cell>
-   </Row>
-   <Row>
-    <Cell ss:StyleID="Bold"><Data ss:Type="String">Nombre de participants</Data></Cell>
-    <Cell><Data ss:Type="Number"><?php echo $nbParticipants; ?></Data></Cell>
-   </Row>
-   <Row>
-    <Cell ss:StyleID="Bold"><Data ss:Type="String">Date d'export</Data></Cell>
-    <Cell><Data ss:Type="String"><?php echo date('d/m/Y H:i'); ?></Data></Cell>
-   </Row>
-  </Table>
- </Worksheet>
-
- <!-- Onglet Votes Bruts (Vote Nuance) -->
- <Worksheet ss:Name="Votes bruts">
-  <Table>
-   <Column ss:Width="300"/>
-<?php foreach ($mentionCodes as $code): ?>
-   <Column ss:Width="50"/>
-<?php endforeach; ?>
-   <Column ss:Width="80"/>
-   <Row>
-    <Cell ss:StyleID="Header"><Data ss:Type="String">Question</Data></Cell>
-<?php foreach ($mentionCodes as $code): ?>
-    <Cell ss:StyleID="<?php echo $code; ?>"><Data ss:Type="String"><?php echo $code; ?></Data></Cell>
-<?php endforeach; ?>
-    <Cell ss:StyleID="Header"><Data ss:Type="String">Total</Data></Cell>
-   </Row>
-<?php
 $rowNum = 1;
 $voteNuanceQuestions = [];
-foreach ($questions as $q):
-    if ($q['type_question'] == 0): // Vote Nuance
-        $rowNum++;
-        $voteNuanceQuestions[] = ['question' => $q, 'row' => $rowNum];
-        $r = $results[$q['id']] ?? [];
-?>
-   <Row>
-    <Cell><Data ss:Type="String"><?php echo xmlEscape($q['titre']); ?></Data></Cell>
-<?php foreach ($mentionCodes as $code): ?>
-    <Cell ss:StyleID="<?php echo $code; ?>"><Data ss:Type="Number"><?php echo intval($r[strtolower($code)] ?? 0); ?></Data></Cell>
-<?php endforeach; ?>
-<?php $lastCol = chr(ord('A') + count($mentionCodes)); ?>
-    <Cell ss:Formula="=SUM(B<?php echo $rowNum; ?>:<?php echo $lastCol; ?><?php echo $rowNum; ?>)"><Data ss:Type="Number"></Data></Cell>
-   </Row>
-<?php
-    endif;
-endforeach;
-?>
-  </Table>
- </Worksheet>
+foreach ($questions as $q) {
+    if ($q['type_question'] != 0) { // Vote Nuance uniquement
+        continue;
+    }
+    $rowNum++;
+    $voteNuanceQuestions[] = ['question' => $q, 'row' => $rowNum];
+    $r = $results[$q['id']] ?? [];
 
- <!-- Onglet Calculs avec FORMULES -->
-<?php
-// Determiner les colonnes selon l'echelle
-// 7 mentions: B=AC, C=FC, D=PC, E=SA, F=PP, G=FP, H=AP, I=Total
-// 5 mentions: B=FC, C=C, D=SA, E=P, F=FP, G=Total
-// 3 mentions: B=C, C=SA, D=P, E=Total
-$colMap = [];
-$colIdx = 'B';
-foreach ($mentionCodes as $code) {
-    $colMap[$code] = $colIdx;
-    $colIdx = chr(ord($colIdx) + 1);
+    xlsxText($sheet, 1, $rowNum, $q['titre']);
+    foreach ($mentionCodes as $i => $mc) {
+        xlsxNumber($sheet, $i + 2, $rowNum, intval($r[strtolower($mc)] ?? 0));
+        xlsxStyle($sheet, $i + 2, $rowNum, $mentionStyle($mc));
+    }
+    xlsxFormula($sheet, $totalColIdx, $rowNum, "=SUM({$firstMentionCol}{$rowNum}:{$lastMentionCol}{$rowNum})");
 }
-$totalCol = $colIdx;
 
-// Construire les formules selon l'echelle
-$saCol = $colMap['SA'] ?? 'E';
+// --- Onglet Calculs Vote Nuance (formules) ----------------------------------
 switch ($nbMentions) {
     case 3:
-        $scoreFormula = function($row) use ($colMap, $saCol) {
-            return "='{$colMap['P']}{$row}+({$saCol}{$row}/2)";
-        };
         $dep1Header = 'P-C';
         $dep2Header = '';
         $dep3Header = '';
         $scoreLabel = 'P+SA/2';
         break;
     case 5:
-        $scoreFormula = function($row) use ($colMap, $saCol) {
-            return "='{$colMap['FP']}{$row}+'{$colMap['P']}{$row}+({$saCol}{$row}/2)";
-        };
         $dep1Header = 'FP-FC';
         $dep2Header = 'P-C';
         $dep3Header = '';
@@ -206,195 +151,132 @@ switch ($nbMentions) {
         break;
     case 7:
     default:
-        $scoreFormula = function($row) use ($colMap, $saCol) {
-            return "='{$colMap['AP']}{$row}+'{$colMap['FP']}{$row}+'{$colMap['PP']}{$row}+({$saCol}{$row}/2)";
-        };
         $dep1Header = 'AP-AC';
         $dep2Header = 'FP-FC';
         $dep3Header = 'PP-PC';
         $scoreLabel = 'AP+FP+PP+SA/2';
         break;
 }
-?>
- <Worksheet ss:Name="Calculs Vote Nuance">
-  <Table>
-   <Column ss:Width="300"/>
-   <Column ss:Width="100"/>
-   <Column ss:Width="80"/>
-   <Column ss:Width="80"/>
-   <Column ss:Width="80"/>
-   <Column ss:Width="100"/>
-   <Row>
-    <Cell ss:StyleID="Header"><Data ss:Type="String">Question</Data></Cell>
-    <Cell ss:StyleID="Header"><Data ss:Type="String">Score</Data></Cell>
-    <Cell ss:StyleID="Header"><Data ss:Type="String"><?php echo $dep1Header; ?></Data></Cell>
-    <Cell ss:StyleID="Header"><Data ss:Type="String"><?php echo $dep2Header; ?></Data></Cell>
-    <Cell ss:StyleID="Header"><Data ss:Type="String"><?php echo $dep3Header; ?></Data></Cell>
-    <Cell ss:StyleID="Header"><Data ss:Type="String">Taux Net %</Data></Cell>
-   </Row>
-   <Row>
-    <Cell ss:StyleID="Bold"><Data ss:Type="String">FORMULES UTILISEES :</Data></Cell>
-    <Cell><Data ss:Type="String"><?php echo $scoreLabel; ?></Data></Cell>
-    <Cell><Data ss:Type="String"><?php echo $dep1Header; ?></Data></Cell>
-    <Cell><Data ss:Type="String"><?php echo $dep2Header; ?></Data></Cell>
-    <Cell><Data ss:Type="String"><?php echo $dep3Header; ?></Data></Cell>
-    <Cell><Data ss:Type="String">(Pour-Contre)/Total</Data></Cell>
-   </Row>
-<?php
-$calcRowNum = 2;
-foreach ($voteNuanceQuestions as $idx => $data):
-    $calcRowNum++;
-    $srcRow = $data['row'];
+$saCol = $colMap['SA'] ?? 'E';
 
-    // Formules de score et departage selon echelle
+$sheet = $spreadsheet->createSheet();
+$sheet->setTitle('Calculs Vote Nuance');
+xlsxWidths($sheet, [300, 100, 80, 80, 80, 100]);
+xlsxHeader($sheet, ['Question', 'Score', $dep1Header, $dep2Header, $dep3Header, 'Taux Net %']);
+
+$legend = ['FORMULES UTILISEES :', $scoreLabel, $dep1Header, $dep2Header, $dep3Header, '(Pour-Contre)/Total'];
+foreach ($legend as $i => $txt) {
+    xlsxText($sheet, $i + 1, 2, $txt);
+}
+xlsxStyle($sheet, 1, 2, XLSX_STYLE_BOLD);
+
+$calcRowNum = 2;
+foreach ($voteNuanceQuestions as $data) {
+    $calcRowNum++;
+    $s = $data['row'];
+    $vb = function ($mc) use ($colMap, $s) {
+        return "'Votes bruts'!" . $colMap[$mc] . $s;
+    };
+    $total = "'Votes bruts'!{$totalCol}{$s}";
+    $sa = "'Votes bruts'!{$saCol}{$s}";
+
     if ($nbMentions == 3) {
-        $scoreF = "='Votes bruts'!{$colMap['P']}{$srcRow}+('Votes bruts'!{$saCol}{$srcRow}/2)";
-        $dep1F = "='Votes bruts'!{$colMap['P']}{$srcRow}-'Votes bruts'!{$colMap['C']}{$srcRow}";
+        $scoreF = "={$vb('P')}+({$sa}/2)";
+        $dep1F = "={$vb('P')}-{$vb('C')}";
         $dep2F = "=0";
         $dep3F = "=0";
-        $tauxF = "=IF('Votes bruts'!{$totalCol}{$srcRow}=0,0,(('Votes bruts'!{$colMap['P']}{$srcRow}-'Votes bruts'!{$colMap['C']}{$srcRow})/'Votes bruts'!{$totalCol}{$srcRow})*100)";
+        $tauxF = "=IF({$total}=0,0,(({$vb('P')}-{$vb('C')})/{$total})*100)";
     } elseif ($nbMentions == 5) {
-        $scoreF = "='Votes bruts'!{$colMap['FP']}{$srcRow}+'Votes bruts'!{$colMap['P']}{$srcRow}+('Votes bruts'!{$saCol}{$srcRow}/2)";
-        $dep1F = "='Votes bruts'!{$colMap['FP']}{$srcRow}-'Votes bruts'!{$colMap['FC']}{$srcRow}";
-        $dep2F = "='Votes bruts'!{$colMap['P']}{$srcRow}-'Votes bruts'!{$colMap['C']}{$srcRow}";
+        $scoreF = "={$vb('FP')}+{$vb('P')}+({$sa}/2)";
+        $dep1F = "={$vb('FP')}-{$vb('FC')}";
+        $dep2F = "={$vb('P')}-{$vb('C')}";
         $dep3F = "=0";
-        $tauxF = "=IF('Votes bruts'!{$totalCol}{$srcRow}=0,0,(('Votes bruts'!{$colMap['FP']}{$srcRow}+'Votes bruts'!{$colMap['P']}{$srcRow}-'Votes bruts'!{$colMap['FC']}{$srcRow}-'Votes bruts'!{$colMap['C']}{$srcRow})/'Votes bruts'!{$totalCol}{$srcRow})*100)";
+        $tauxF = "=IF({$total}=0,0,(({$vb('FP')}+{$vb('P')}-{$vb('FC')}-{$vb('C')})/{$total})*100)";
     } else { // 7 mentions
-        $scoreF = "='Votes bruts'!{$colMap['AP']}{$srcRow}+'Votes bruts'!{$colMap['FP']}{$srcRow}+'Votes bruts'!{$colMap['PP']}{$srcRow}+('Votes bruts'!{$saCol}{$srcRow}/2)";
-        $dep1F = "='Votes bruts'!{$colMap['AP']}{$srcRow}-'Votes bruts'!{$colMap['AC']}{$srcRow}";
-        $dep2F = "='Votes bruts'!{$colMap['FP']}{$srcRow}-'Votes bruts'!{$colMap['FC']}{$srcRow}";
-        $dep3F = "='Votes bruts'!{$colMap['PP']}{$srcRow}-'Votes bruts'!{$colMap['PC']}{$srcRow}";
-        $tauxF = "=IF('Votes bruts'!{$totalCol}{$srcRow}=0,0,(('Votes bruts'!{$colMap['AP']}{$srcRow}+'Votes bruts'!{$colMap['FP']}{$srcRow}+'Votes bruts'!{$colMap['PP']}{$srcRow}-'Votes bruts'!{$colMap['AC']}{$srcRow}-'Votes bruts'!{$colMap['FC']}{$srcRow}-'Votes bruts'!{$colMap['PC']}{$srcRow})/'Votes bruts'!{$totalCol}{$srcRow})*100)";
+        $scoreF = "={$vb('AP')}+{$vb('FP')}+{$vb('PP')}+({$sa}/2)";
+        $dep1F = "={$vb('AP')}-{$vb('AC')}";
+        $dep2F = "={$vb('FP')}-{$vb('FC')}";
+        $dep3F = "={$vb('PP')}-{$vb('PC')}";
+        $tauxF = "=IF({$total}=0,0,(({$vb('AP')}+{$vb('FP')}+{$vb('PP')}-{$vb('AC')}-{$vb('FC')}-{$vb('PC')})/{$total})*100)";
     }
-?>
-   <Row>
-    <Cell><Data ss:Type="String"><?php echo xmlEscape($data['question']['titre']); ?></Data></Cell>
-    <Cell ss:StyleID="Formula" ss:Formula="<?php echo $scoreF; ?>"><Data ss:Type="Number"></Data></Cell>
-    <Cell ss:StyleID="Formula" ss:Formula="<?php echo $dep1F; ?>"><Data ss:Type="Number"></Data></Cell>
-    <Cell ss:StyleID="Formula" ss:Formula="<?php echo $dep2F; ?>"><Data ss:Type="Number"></Data></Cell>
-    <Cell ss:StyleID="Formula" ss:Formula="<?php echo $dep3F; ?>"><Data ss:Type="Number"></Data></Cell>
-    <Cell ss:StyleID="Formula" ss:Formula="<?php echo $tauxF; ?>"><Data ss:Type="Number"></Data></Cell>
-   </Row>
-<?php endforeach; ?>
-  </Table>
- </Worksheet>
 
- <!-- Onglet QCM -->
-<?php
-$qcmQuestions = array_filter($questions, function($q) { return $q['type_question'] == 4; });
-if (!empty($qcmQuestions)):
-?>
- <Worksheet ss:Name="QCM">
-  <Table>
-   <Column ss:Width="250"/>
-   <Column ss:Width="200"/>
-   <Column ss:Width="80"/>
-   <Column ss:Width="80"/>
-   <Row>
-    <Cell ss:StyleID="Header"><Data ss:Type="String">Question</Data></Cell>
-    <Cell ss:StyleID="Header"><Data ss:Type="String">Reponse</Data></Cell>
-    <Cell ss:StyleID="Header"><Data ss:Type="String">Nb votes</Data></Cell>
-    <Cell ss:StyleID="Header"><Data ss:Type="String">%</Data></Cell>
-   </Row>
-<?php
-$qcmRowNum = 1;
-foreach ($qcmQuestions as $q):
-    $reponses = getReponsesPossibles($q['id']);
-    $votesQcm = getVotesQcm($q['id']);
-    $totalVotes = array_sum(array_column($votesQcm, 'nb_votes'));
+    xlsxText($sheet, 1, $calcRowNum, $data['question']['titre']);
+    foreach ([$scoreF, $dep1F, $dep2F, $dep3F, $tauxF] as $i => $f) {
+        xlsxFormula($sheet, $i + 2, $calcRowNum, $f);
+        xlsxStyle($sheet, $i + 2, $calcRowNum, $styleFormula);
+    }
+}
 
-    foreach ($reponses as $rep):
-        $qcmRowNum++;
-        $nbVotes = 0;
-        foreach ($votesQcm as $v) {
-            if ($v['reponse_id'] == $rep['id']) {
-                $nbVotes = $v['nb_votes'];
-                break;
+// --- Onglet QCM --------------------------------------------------------------
+$qcmQuestions = array_filter($questions, function ($q) { return $q['type_question'] == 4; });
+if (!empty($qcmQuestions)) {
+    $sheet = $spreadsheet->createSheet();
+    $sheet->setTitle('QCM');
+    xlsxWidths($sheet, [250, 200, 80, 80]);
+    xlsxHeader($sheet, ['Question', 'Reponse', 'Nb votes', '%']);
+
+    $rowNum = 1;
+    foreach ($qcmQuestions as $q) {
+        $reponses = getReponsesPossibles($q['id']);
+        $votesQcm = getVotesQcm($q['id']);
+        $totalVotes = array_sum(array_column($votesQcm, 'nb_votes'));
+
+        foreach ($reponses as $rep) {
+            $rowNum++;
+            $nbVotes = 0;
+            foreach ($votesQcm as $v) {
+                if ($v['reponse_id'] == $rep['id']) {
+                    $nbVotes = $v['nb_votes'];
+                    break;
+                }
             }
+            xlsxText($sheet, 1, $rowNum, $q['titre']);
+            xlsxText($sheet, 2, $rowNum, $rep['libelle']);
+            xlsxNumber($sheet, 3, $rowNum, intval($nbVotes));
+            xlsxFormula($sheet, 4, $rowNum, "=IF(C{$rowNum}=0,0,(C{$rowNum}/" . max(1, $totalVotes) . ")*100)");
         }
-?>
-   <Row>
-    <Cell><Data ss:Type="String"><?php echo xmlEscape($q['titre']); ?></Data></Cell>
-    <Cell><Data ss:Type="String"><?php echo xmlEscape($rep['libelle']); ?></Data></Cell>
-    <Cell><Data ss:Type="Number"><?php echo $nbVotes; ?></Data></Cell>
-    <Cell ss:Formula="=IF(C<?php echo $qcmRowNum; ?>=0,0,(C<?php echo $qcmRowNum; ?>/<?php echo max(1, $totalVotes); ?>)*100)"><Data ss:Type="Number"></Data></Cell>
-   </Row>
-<?php
-    endforeach;
-endforeach;
-?>
-  </Table>
- </Worksheet>
-<?php endif; ?>
+    }
+}
 
- <!-- Onglet Reponses ouvertes -->
-<?php
-$openQuestions = array_filter($questions, function($q) { return $q['type_question'] == 1; });
-if (!empty($openQuestions)):
-?>
- <Worksheet ss:Name="Reponses ouvertes">
-  <Table>
-   <Column ss:Width="250"/>
-   <Column ss:Width="500"/>
-   <Row>
-    <Cell ss:StyleID="Header"><Data ss:Type="String">Question</Data></Cell>
-    <Cell ss:StyleID="Header"><Data ss:Type="String">Reponse</Data></Cell>
-   </Row>
-<?php
-foreach ($openQuestions as $q):
-    $reponsesOuvertes = getReponsesOuvertes($q['id']);
-    foreach ($reponsesOuvertes as $rep):
-?>
-   <Row>
-    <Cell><Data ss:Type="String"><?php echo xmlEscape($q['titre']); ?></Data></Cell>
-    <Cell><Data ss:Type="String"><?php echo xmlEscape($rep['reponse']); ?></Data></Cell>
-   </Row>
-<?php
-    endforeach;
-endforeach;
-?>
-  </Table>
- </Worksheet>
-<?php endif; ?>
+// --- Onglet Reponses ouvertes ------------------------------------------------
+$openQuestions = array_filter($questions, function ($q) { return $q['type_question'] == 1; });
+if (!empty($openQuestions)) {
+    $sheet = $spreadsheet->createSheet();
+    $sheet->setTitle('Reponses ouvertes');
+    xlsxWidths($sheet, [250, 500]);
+    xlsxHeader($sheet, ['Question', 'Reponse']);
 
- <!-- Onglet Prefere du lot -->
-<?php
-$prefereQuestions = array_filter($questions, function($q) { return $q['type_question'] == 3; });
-if (!empty($prefereQuestions)):
-?>
- <Worksheet ss:Name="Prefere du lot">
-  <Table>
-   <Column ss:Width="100"/>
-   <Column ss:Width="250"/>
-   <Column ss:Width="80"/>
-   <Column ss:Width="80"/>
-   <Row>
-    <Cell ss:StyleID="Header"><Data ss:Type="String">Lot</Data></Cell>
-    <Cell ss:StyleID="Header"><Data ss:Type="String">Option</Data></Cell>
-    <Cell ss:StyleID="Header"><Data ss:Type="String">Nb votes</Data></Cell>
-    <Cell ss:StyleID="Header"><Data ss:Type="String">%</Data></Cell>
-   </Row>
-<?php
-$prefRowNum = 1;
-foreach ($prefereQuestions as $q):
-    $votesPrefere = getVotesPrefere($q['id']);
-    $totalVotes = array_sum(array_column($votesPrefere, 'nb_votes'));
+    $rowNum = 1;
+    foreach ($openQuestions as $q) {
+        foreach (getReponsesOuvertes($q['id']) as $rep) {
+            $rowNum++;
+            xlsxText($sheet, 1, $rowNum, $q['titre']);
+            xlsxText($sheet, 2, $rowNum, $rep['reponse']);
+        }
+    }
+}
 
-    foreach ($votesPrefere as $v):
-        $prefRowNum++;
-?>
-   <Row>
-    <Cell><Data ss:Type="String">Lot <?php echo intval($q['lot']); ?></Data></Cell>
-    <Cell><Data ss:Type="String"><?php echo xmlEscape($v['option_titre']); ?></Data></Cell>
-    <Cell><Data ss:Type="Number"><?php echo intval($v['nb_votes']); ?></Data></Cell>
-    <Cell ss:Formula="=IF(C<?php echo $prefRowNum; ?>=0,0,(C<?php echo $prefRowNum; ?>/<?php echo max(1, $totalVotes); ?>)*100)"><Data ss:Type="Number"></Data></Cell>
-   </Row>
-<?php
-    endforeach;
-endforeach;
-?>
-  </Table>
- </Worksheet>
-<?php endif; ?>
+// --- Onglet Prefere du lot ---------------------------------------------------
+$prefereQuestions = array_filter($questions, function ($q) { return $q['type_question'] == 3; });
+if (!empty($prefereQuestions)) {
+    $sheet = $spreadsheet->createSheet();
+    $sheet->setTitle('Prefere du lot');
+    xlsxWidths($sheet, [100, 250, 80, 80]);
+    xlsxHeader($sheet, ['Lot', 'Option', 'Nb votes', '%']);
 
-</Workbook>
+    $rowNum = 1;
+    foreach ($prefereQuestions as $q) {
+        $votesPrefere = getVotesPrefere($q['id']);
+        $totalVotes = array_sum(array_column($votesPrefere, 'nb_votes'));
+
+        foreach ($votesPrefere as $v) {
+            $rowNum++;
+            xlsxText($sheet, 1, $rowNum, 'Lot ' . intval($q['lot']));
+            xlsxText($sheet, 2, $rowNum, $v['option_titre']);
+            xlsxNumber($sheet, 3, $rowNum, intval($v['nb_votes']));
+            xlsxFormula($sheet, 4, $rowNum, "=IF(C{$rowNum}=0,0,(C{$rowNum}/" . max(1, $totalVotes) . ")*100)");
+        }
+    }
+}
+
+xlsxSend($spreadsheet, 'resultats_' . $scrutin['code'] . '_' . date('Y-m-d'));

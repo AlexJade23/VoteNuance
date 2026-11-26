@@ -1,11 +1,14 @@
 <?php
 /**
- * Import votes depuis fichier XLS (XML Spreadsheet)
+ * Import votes depuis fichier tableur (XLSX, XLS, ODS, XML) via PhpSpreadsheet
  * Permet de fusionner des votes offline avec les votes online
  */
 
 require_once 'config.php';
 require_once 'functions.php';
+require_once __DIR__ . '/vendor/autoload.php';
+
+use PhpOffice\PhpSpreadsheet\IOFactory;
 
 // Verifier que l'utilisateur est connecte
 if (!isLoggedIn()) {
@@ -153,11 +156,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             if ($file['size'] > 5 * 1024 * 1024) {
                 $errors[] = 'Fichier trop volumineux (max 5 Mo)';
             } else {
-                $content = file_get_contents($file['tmp_name']);
-                $parsed = parseVotesXmlSpreadsheet($content, $questions);
+                $parsed = parseVotesSpreadsheet($file['tmp_name'], $questions);
 
                 if ($parsed === false) {
-                    $errors[] = 'Format de fichier invalide.';
+                    $errors[] = 'Format de fichier invalide. Utilisez un fichier exporte depuis Vote Nuance (XLSX, XLS, ODS ou XML).';
                 } elseif (!empty($parsed['errors'])) {
                     $errors = array_merge($errors, $parsed['errors']);
                 } else {
@@ -170,64 +172,49 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 }
 
 /**
- * Parser un fichier XML Spreadsheet de votes
+ * Parser un fichier tableur de votes (XLSX, XLS, ODS, XML Spreadsheet)
+ * avec PhpSpreadsheet. Lit l'onglet "Votes bruts" : colonne A = titre de la
+ * question, colonnes B a H = AC, FC, PC, SA, PP, FP, AP.
  */
-function parseVotesXmlSpreadsheet($content, $scrutinQuestions) {
-    $content = preg_replace('/^\xEF\xBB\xBF/', '', $content);
-
-    libxml_use_internal_errors(true);
-    $xml = simplexml_load_string($content);
-
-    if ($xml === false) {
+function parseVotesSpreadsheet($filePath, $scrutinQuestions) {
+    try {
+        $spreadsheet = IOFactory::load($filePath);
+    } catch (\Throwable $e) {
         return false;
     }
-
-    $namespaces = $xml->getNamespaces(true);
-    $ss = isset($namespaces['ss']) ? $namespaces['ss'] : 'urn:schemas-microsoft-com:office:spreadsheet';
-    $xml->registerXPathNamespace('ss', $ss);
 
     $result = [
         'votes' => [],
         'errors' => []
     ];
 
-    // Chercher l'onglet "Votes bruts"
-    $worksheets = $xml->xpath('//ss:Worksheet');
-    $found = false;
-
-    foreach ($worksheets as $ws) {
-        $name = (string)$ws->attributes($ss)['Name'];
-
-        if ($name === 'Votes bruts') {
-            $found = true;
-            $rows = $ws->xpath('.//ss:Row');
-            $isHeader = true;
-
-            foreach ($rows as $row) {
-                if ($isHeader) { $isHeader = false; continue; }
-
-                $cells = $row->xpath('.//ss:Cell/ss:Data');
-                if (count($cells) >= 8) {
-                    $questionTitle = trim((string)$cells[0]);
-
-                    $result['votes'][] = [
-                        'question' => $questionTitle,
-                        'ac' => intval((string)$cells[1]),
-                        'fc' => intval((string)$cells[2]),
-                        'pc' => intval((string)$cells[3]),
-                        'sa' => intval((string)$cells[4]),
-                        'pp' => intval((string)$cells[5]),
-                        'fp' => intval((string)$cells[6]),
-                        'ap' => intval((string)$cells[7])
-                    ];
-                }
-            }
-        }
-    }
-
-    if (!$found) {
+    $sheet = $spreadsheet->getSheetByName('Votes bruts');
+    if ($sheet === null) {
         $result['errors'][] = 'Onglet "Votes bruts" introuvable dans le fichier.';
         return $result;
+    }
+
+    $mentionKeys = ['ac', 'fc', 'pc', 'sa', 'pp', 'fp', 'ap'];
+    $highestRow = $sheet->getHighestDataRow();
+
+    // Ligne 1 = en-tete
+    for ($row = 2; $row <= $highestRow; $row++) {
+        $questionTitle = trim((string)$sheet->getCell([1, $row])->getValue());
+        if ($questionTitle === '') {
+            continue;
+        }
+
+        $vote = ['question' => $questionTitle];
+        foreach ($mentionKeys as $i => $key) {
+            $cell = $sheet->getCell([$i + 2, $row]);
+            try {
+                $value = $cell->getCalculatedValue();
+            } catch (\Throwable $e) {
+                $value = $cell->getValue();
+            }
+            $vote[$key] = intval($value);
+        }
+        $result['votes'][] = $vote;
     }
 
     // Validation bijective : verifier que toutes les questions du fichier existent dans le scrutin
@@ -451,7 +438,7 @@ function parseVotesXmlSpreadsheet($content, $scrutinQuestions) {
             <h2>Charger un fichier de votes</h2>
 
             <div class="alert alert-info">
-                <strong>Format attendu :</strong> Fichier XLS exporte depuis Vote Nuance avec l'onglet "Votes bruts".<br><br>
+                <strong>Format attendu :</strong> Fichier Excel exporte depuis Vote Nuance avec l'onglet "Votes bruts".<br><br>
                 Vous pouvez modifier les valeurs dans Excel avant de reimporter pour fusionner des votes papier/offline avec les votes en ligne.
             </div>
 
@@ -460,8 +447,8 @@ function parseVotesXmlSpreadsheet($content, $scrutinQuestions) {
                 <input type="hidden" name="code" value="<?php echo htmlspecialchars($code); ?>">
 
                 <div class="form-group">
-                    <label for="xlsfile">Fichier XLS</label>
-                    <input type="file" id="xlsfile" name="xlsfile" accept=".xls,.xml" required>
+                    <label for="xlsfile">Fichier tableur (XLSX, XLS, ODS ou XML)</label>
+                    <input type="file" id="xlsfile" name="xlsfile" accept=".xlsx,.xls,.ods,.xml" required>
                 </div>
 
                 <div class="form-actions">
