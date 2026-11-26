@@ -695,7 +695,7 @@ $typeLabels = [
                 <a href="/<?php echo urlencode($scrutin['code']); ?>/s/" class="btn btn-secondary">Modifier</a>
                 <?php endif; ?>
                 <a href="/<?php echo urlencode($scrutin['code']); ?>/r/" class="btn btn-primary">Resultats</a>
-                <a href="/scrutin-export.php?code=<?php echo urlencode($scrutin['code']); ?>" class="btn btn-outline" title="Telecharger la structure du scrutin">Exporter XLS</a>
+                <a href="/scrutin-export.php?code=<?php echo urlencode($scrutin['code']); ?>" class="btn btn-outline" title="Telecharger la structure du scrutin">Exporter Excel</a>
             </div>
             <?php endif; ?>
         </div>

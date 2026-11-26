@@ -1,11 +1,15 @@
 <?php
 /**
- * Export scrutin en format XML Spreadsheet (Excel)
- * Genere un fichier .xls multi-onglets sans dependance externe
+ * Export scrutin au format Excel (.xlsx) via PhpSpreadsheet
+ * Genere un fichier multi-onglets (Scrutin, Questions, Reponses QCM)
+ * relisible par scrutin-import.php
  */
 
 require_once 'config.php';
 require_once 'functions.php';
+require_once __DIR__ . '/xlsx-helpers.php';
+
+use PhpOffice\PhpSpreadsheet\Spreadsheet;
 
 // Verifier que l'utilisateur est connecte
 if (!isLoggedIn()) {
@@ -43,128 +47,48 @@ foreach ($questions as $q) {
     }
 }
 
-// Fonction pour echapper les caracteres XML
-function xmlEscape($str) {
-    return htmlspecialchars($str ?? '', ENT_XML1 | ENT_QUOTES, 'UTF-8');
+$spreadsheet = new Spreadsheet();
+
+// --- Onglet Scrutin (format cle/valeur) -------------------------------------
+$sheet = $spreadsheet->getActiveSheet();
+$sheet->setTitle('Scrutin');
+xlsxWidths($sheet, [150, 400]);
+xlsxHeader($sheet, ['Champ', 'Valeur']);
+
+$champs = [
+    ['Titre', 'text', $scrutin['titre']],
+    ['Code', 'text', $scrutin['code']],
+    ['Resume', 'text', $scrutin['resume']],
+    ['Notice', 'text', $scrutin['notice']],
+    ['Image URL', 'text', $scrutin['image_url']],
+    ['Date debut', 'text', $scrutin['debut_at']],
+    ['Date fin', 'text', $scrutin['fin_at']],
+    ['Nb participants attendus', 'num', intval($scrutin['nb_participants_attendus'])],
+    ['Nb gagnants', 'num', intval($scrutin['nb_gagnants'])],
+    ['Affiche resultats', 'text', $scrutin['affiche_resultats'] ? 'Oui' : 'Non'],
+    ['Est public', 'text', $scrutin['est_public'] ? 'Oui' : 'Non'],
+    ['Ordre mentions', 'num', intval($scrutin['ordre_mentions'])],
+    ['Format vote', 'num', intval($scrutin['format_vote'] ?? 1)],
+    ['Couleurs vote', 'num', intval($scrutin['palette_vote'] ?? 1)],
+];
+$row = 2;
+foreach ($champs as [$label, $type, $value]) {
+    xlsxText($sheet, 1, $row, $label);
+    xlsxStyle($sheet, 1, $row, XLSX_STYLE_BOLD);
+    if ($type === 'num') {
+        xlsxNumber($sheet, 2, $row, $value);
+    } else {
+        xlsxText($sheet, 2, $row, $value);
+    }
+    $row++;
 }
 
-// Generer le nom du fichier
-$filename = 'scrutin_' . $scrutin['code'] . '_' . date('Y-m-d') . '.xls';
+// --- Onglet Questions --------------------------------------------------------
+$sheet = $spreadsheet->createSheet();
+$sheet->setTitle('Questions');
+xlsxWidths($sheet, [50, 250, 300, 100, 50, 50, 80, 200]);
+xlsxHeader($sheet, ['Ordre', 'Titre', 'Description', 'Type', 'Lot', 'Obligatoire', 'Type ID', 'Image URL']);
 
-// Headers pour telecharger le fichier
-header('Content-Type: application/vnd.ms-excel');
-header('Content-Disposition: attachment; filename="' . $filename . '"');
-header('Cache-Control: max-age=0');
-
-// Generer le XML Spreadsheet
-echo '<?xml version="1.0" encoding="UTF-8"?>' . "\n";
-?>
-<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet"
- xmlns:o="urn:schemas-microsoft-com:office:office"
- xmlns:x="urn:schemas-microsoft-com:office:excel"
- xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet">
-
- <Styles>
-  <Style ss:ID="Header">
-   <Font ss:Bold="1"/>
-   <Interior ss:Color="#667eea" ss:Pattern="Solid"/>
-   <Font ss:Color="#FFFFFF"/>
-  </Style>
-  <Style ss:ID="Bold">
-   <Font ss:Bold="1"/>
-  </Style>
- </Styles>
-
- <!-- Onglet Scrutin -->
- <Worksheet ss:Name="Scrutin">
-  <Table>
-   <Column ss:Width="150"/>
-   <Column ss:Width="400"/>
-   <Row>
-    <Cell ss:StyleID="Header"><Data ss:Type="String">Champ</Data></Cell>
-    <Cell ss:StyleID="Header"><Data ss:Type="String">Valeur</Data></Cell>
-   </Row>
-   <Row>
-    <Cell ss:StyleID="Bold"><Data ss:Type="String">Titre</Data></Cell>
-    <Cell><Data ss:Type="String"><?php echo xmlEscape($scrutin['titre']); ?></Data></Cell>
-   </Row>
-   <Row>
-    <Cell ss:StyleID="Bold"><Data ss:Type="String">Code</Data></Cell>
-    <Cell><Data ss:Type="String"><?php echo xmlEscape($scrutin['code']); ?></Data></Cell>
-   </Row>
-   <Row>
-    <Cell ss:StyleID="Bold"><Data ss:Type="String">Resume</Data></Cell>
-    <Cell><Data ss:Type="String"><?php echo xmlEscape($scrutin['resume']); ?></Data></Cell>
-   </Row>
-   <Row>
-    <Cell ss:StyleID="Bold"><Data ss:Type="String">Notice</Data></Cell>
-    <Cell><Data ss:Type="String"><?php echo xmlEscape($scrutin['notice']); ?></Data></Cell>
-   </Row>
-   <Row>
-    <Cell ss:StyleID="Bold"><Data ss:Type="String">Image URL</Data></Cell>
-    <Cell><Data ss:Type="String"><?php echo xmlEscape($scrutin['image_url']); ?></Data></Cell>
-   </Row>
-   <Row>
-    <Cell ss:StyleID="Bold"><Data ss:Type="String">Date debut</Data></Cell>
-    <Cell><Data ss:Type="String"><?php echo xmlEscape($scrutin['debut_at']); ?></Data></Cell>
-   </Row>
-   <Row>
-    <Cell ss:StyleID="Bold"><Data ss:Type="String">Date fin</Data></Cell>
-    <Cell><Data ss:Type="String"><?php echo xmlEscape($scrutin['fin_at']); ?></Data></Cell>
-   </Row>
-   <Row>
-    <Cell ss:StyleID="Bold"><Data ss:Type="String">Nb participants attendus</Data></Cell>
-    <Cell><Data ss:Type="Number"><?php echo intval($scrutin['nb_participants_attendus']); ?></Data></Cell>
-   </Row>
-   <Row>
-    <Cell ss:StyleID="Bold"><Data ss:Type="String">Nb gagnants</Data></Cell>
-    <Cell><Data ss:Type="Number"><?php echo intval($scrutin['nb_gagnants']); ?></Data></Cell>
-   </Row>
-   <Row>
-    <Cell ss:StyleID="Bold"><Data ss:Type="String">Affiche resultats</Data></Cell>
-    <Cell><Data ss:Type="String"><?php echo $scrutin['affiche_resultats'] ? 'Oui' : 'Non'; ?></Data></Cell>
-   </Row>
-   <Row>
-    <Cell ss:StyleID="Bold"><Data ss:Type="String">Est public</Data></Cell>
-    <Cell><Data ss:Type="String"><?php echo $scrutin['est_public'] ? 'Oui' : 'Non'; ?></Data></Cell>
-   </Row>
-   <Row>
-    <Cell ss:StyleID="Bold"><Data ss:Type="String">Ordre mentions</Data></Cell>
-    <Cell><Data ss:Type="Number"><?php echo intval($scrutin['ordre_mentions']); ?></Data></Cell>
-   </Row>
-   <Row>
-    <Cell ss:StyleID="Bold"><Data ss:Type="String">Format vote</Data></Cell>
-    <Cell><Data ss:Type="Number"><?php echo intval($scrutin['format_vote'] ?? 1); ?></Data></Cell>
-   </Row>
-   <Row>
-    <Cell ss:StyleID="Bold"><Data ss:Type="String">Couleurs vote</Data></Cell>
-    <Cell><Data ss:Type="Number"><?php echo intval($scrutin['palette_vote'] ?? 1); ?></Data></Cell>
-   </Row>
-  </Table>
- </Worksheet>
-
- <!-- Onglet Questions -->
- <Worksheet ss:Name="Questions">
-  <Table>
-   <Column ss:Width="50"/>
-   <Column ss:Width="250"/>
-   <Column ss:Width="300"/>
-   <Column ss:Width="100"/>
-   <Column ss:Width="50"/>
-   <Column ss:Width="50"/>
-   <Column ss:Width="80"/>
-   <Column ss:Width="200"/>
-   <Row>
-    <Cell ss:StyleID="Header"><Data ss:Type="String">Ordre</Data></Cell>
-    <Cell ss:StyleID="Header"><Data ss:Type="String">Titre</Data></Cell>
-    <Cell ss:StyleID="Header"><Data ss:Type="String">Description</Data></Cell>
-    <Cell ss:StyleID="Header"><Data ss:Type="String">Type</Data></Cell>
-    <Cell ss:StyleID="Header"><Data ss:Type="String">Lot</Data></Cell>
-    <Cell ss:StyleID="Header"><Data ss:Type="String">Obligatoire</Data></Cell>
-    <Cell ss:StyleID="Header"><Data ss:Type="String">Type ID</Data></Cell>
-    <Cell ss:StyleID="Header"><Data ss:Type="String">Image URL</Data></Cell>
-   </Row>
-<?php
 $typeLabels = [
     0 => 'Vote nuance',
     1 => 'Reponse ouverte',
@@ -172,50 +96,35 @@ $typeLabels = [
     3 => 'Prefere du lot',
     4 => 'QCM'
 ];
-foreach ($questions as $q):
-    $typeLabel = $typeLabels[$q['type_question']] ?? 'Inconnu';
-?>
-   <Row>
-    <Cell><Data ss:Type="Number"><?php echo intval($q['ordre']); ?></Data></Cell>
-    <Cell><Data ss:Type="String"><?php echo xmlEscape($q['titre']); ?></Data></Cell>
-    <Cell><Data ss:Type="String"><?php echo xmlEscape($q['question']); ?></Data></Cell>
-    <Cell><Data ss:Type="String"><?php echo xmlEscape($typeLabel); ?></Data></Cell>
-    <Cell><Data ss:Type="Number"><?php echo intval($q['lot']); ?></Data></Cell>
-    <Cell><Data ss:Type="String"><?php echo $q['est_obligatoire'] ? 'Oui' : 'Non'; ?></Data></Cell>
-    <Cell><Data ss:Type="Number"><?php echo intval($q['type_question']); ?></Data></Cell>
-    <Cell><Data ss:Type="String"><?php echo xmlEscape($q['image_url']); ?></Data></Cell>
-   </Row>
-<?php endforeach; ?>
-  </Table>
- </Worksheet>
+$row = 2;
+foreach ($questions as $q) {
+    xlsxNumber($sheet, 1, $row, intval($q['ordre']));
+    xlsxText($sheet, 2, $row, $q['titre']);
+    xlsxText($sheet, 3, $row, $q['question']);
+    xlsxText($sheet, 4, $row, $typeLabels[$q['type_question']] ?? 'Inconnu');
+    xlsxNumber($sheet, 5, $row, intval($q['lot']));
+    xlsxText($sheet, 6, $row, $q['est_obligatoire'] ? 'Oui' : 'Non');
+    xlsxNumber($sheet, 7, $row, intval($q['type_question']));
+    xlsxText($sheet, 8, $row, $q['image_url']);
+    $row++;
+}
 
- <!-- Onglet Reponses QCM -->
- <Worksheet ss:Name="Reponses QCM">
-  <Table>
-   <Column ss:Width="250"/>
-   <Column ss:Width="50"/>
-   <Column ss:Width="300"/>
-   <Row>
-    <Cell ss:StyleID="Header"><Data ss:Type="String">Question (titre)</Data></Cell>
-    <Cell ss:StyleID="Header"><Data ss:Type="String">Ordre</Data></Cell>
-    <Cell ss:StyleID="Header"><Data ss:Type="String">Reponse</Data></Cell>
-   </Row>
-<?php
-foreach ($questions as $q):
-    if ($q['type_question'] == 4 && isset($reponsesByQuestion[$q['id']])):
-        foreach ($reponsesByQuestion[$q['id']] as $r):
-?>
-   <Row>
-    <Cell><Data ss:Type="String"><?php echo xmlEscape($q['titre']); ?></Data></Cell>
-    <Cell><Data ss:Type="Number"><?php echo intval($r['ordre']); ?></Data></Cell>
-    <Cell><Data ss:Type="String"><?php echo xmlEscape($r['libelle']); ?></Data></Cell>
-   </Row>
-<?php
-        endforeach;
-    endif;
-endforeach;
-?>
-  </Table>
- </Worksheet>
+// --- Onglet Reponses QCM -----------------------------------------------------
+$sheet = $spreadsheet->createSheet();
+$sheet->setTitle('Reponses QCM');
+xlsxWidths($sheet, [250, 50, 300]);
+xlsxHeader($sheet, ['Question (titre)', 'Ordre', 'Reponse']);
 
-</Workbook>
+$row = 2;
+foreach ($questions as $q) {
+    if ($q['type_question'] == 4 && isset($reponsesByQuestion[$q['id']])) {
+        foreach ($reponsesByQuestion[$q['id']] as $r) {
+            xlsxText($sheet, 1, $row, $q['titre']);
+            xlsxNumber($sheet, 2, $row, intval($r['ordre']));
+            xlsxText($sheet, 3, $row, $r['libelle']);
+            $row++;
+        }
+    }
+}
+
+xlsxSend($spreadsheet, 'scrutin_' . $scrutin['code'] . '_' . date('Y-m-d'));

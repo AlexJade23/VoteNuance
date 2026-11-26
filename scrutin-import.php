@@ -425,7 +425,7 @@ function parseSpreadsheetFile($filePath) {
             <h2>Charger un fichier</h2>
 
             <div class="info-box">
-                Importez un fichier XLS exporte depuis Vote Nuance pour creer un nouveau scrutin base sur ce modele.
+                Importez un fichier Excel exporte depuis Vote Nuance pour creer un nouveau scrutin base sur ce modele.
                 <br><br>
                 <strong>Note :</strong> Les dates de debut/fin seront reinitialises et vous deviendrez le proprietaire du nouveau scrutin.
             </div>
@@ -434,8 +434,8 @@ function parseSpreadsheetFile($filePath) {
                 <input type="hidden" name="csrf_token" value="<?php echo $csrfToken; ?>">
 
                 <div class="form-group">
-                    <label for="xlsfile">Fichier tableur (XLS, XLSX ou XML)</label>
-                    <input type="file" id="xlsfile" name="xlsfile" accept=".xls,.xlsx,.xml" required>
+                    <label for="xlsfile">Fichier tableur (XLSX, XLS, ODS ou XML)</label>
+                    <input type="file" id="xlsfile" name="xlsfile" accept=".xlsx,.xls,.ods,.xml" required>
                 </div>
 
                 <div class="form-actions">
