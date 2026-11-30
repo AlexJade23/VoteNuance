@@ -10,9 +10,16 @@ if (!isset($question)) {
 }
 ?>
 <?php if ($question['type_question'] == 2): ?>
-<!-- Séparateur -->
+<!-- Séparateur : bandeau titre (dégradé) + description facultative en zone claire,
+     texte foncé pour rester lisible (le blanc sur dégradé manque de contraste pour du texte courant) -->
+<?php $separatorDescription = trim($question['question'] ?? ''); ?>
 <div class="question-card separator">
-    <div class="question-title"><?php echo htmlspecialchars($question['titre']); ?></div>
+    <div class="separator-band">
+        <div class="question-title"><?php echo htmlspecialchars($question['titre']); ?></div>
+    </div>
+    <?php if ($separatorDescription !== ''): ?>
+    <div class="separator-description"><?php echo nl2br(htmlspecialchars($separatorDescription)); ?></div>
+    <?php endif; ?>
 </div>
 
 <?php elseif ($question['type_question'] == 1): ?>
