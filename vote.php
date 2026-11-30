@@ -546,11 +546,18 @@ $typeLabels = [
             color: #667eea;
         }
 
-        /* Séparateur */
+        /* Séparateur : la carte n'est qu'un conteneur, le dégradé est porté
+           par le bandeau titre ; la description éventuelle s'affiche dessous
+           sur fond clair (contraste suffisant pour du texte courant) */
         .separator {
+            border-left: none;
+            padding: 0;
+            overflow: hidden;
+        }
+
+        .separator .separator-band {
             background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
             color: white;
-            border-left: none;
             text-align: center;
             padding: 20px;
         }
@@ -558,6 +565,18 @@ $typeLabels = [
         .separator .question-title {
             color: white;
             font-size: 20px;
+        }
+
+        .separator .separator-description {
+            background: #ffffff;
+            color: #333;
+            font-size: 15px;
+            line-height: 1.5;
+            text-align: left;
+            padding: 15px 20px;
+            border: 1px solid #e0e0e0;
+            border-top: none;
+            border-radius: 0 0 10px 10px;
         }
 
         /* Boutons */
